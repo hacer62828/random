@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><title>Blockbound — Mini Sandbox</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101827;color:#fff;font-family:system-ui,Arial}canvas{display:block;width:100%;height:100%;image-rendering:pixelated;touch-action:none}
+#hud{position:fixed;inset:12px 12px auto;display:flex;justify-content:space-between;align-items:flex-start;gap:8px;pointer-events:none;text-shadow:0 2px 3px #000}
+.panel{background:#101827d9;border:1px solid #ffffff33;border-radius:10px;padding:8px 11px;font-size:12px;pointer-events:auto}
+#tools{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;position:fixed;bottom:12px;left:50%;transform:translateX(-50%);max-width:95vw}
+.tool{min-width:52px;padding:8px 9px;border-radius:9px;border:1px solid #ffffff55;background:#172238;color:white;font-size:12px}
+.tool.active{outline:2px solid #ffe27a;background:#344563}
+#mobile{position:fixed;bottom:78px;left:12px;display:none;gap:7px}
+#mobile button{width:48px;height:46px;background:#172238dd;color:white;border:1px solid #ffffff55;border-radius:10px;font-size:19px}
+#actions{position:fixed;bottom:78px;right:12px;display:flex;gap:7px}
+#actions button{background:#172238dd;color:white;border:1px solid #ffffff55;border-radius:10px;padding:11px}
+@media(pointer:coarse){#mobile{display:flex}}
+#help{position:fixed;top:66px;left:12px;font-size:11px;color:#e3eaf6;background:#101827b8;padding:7px 9px;border-radius:8px}
+</style></head><body>
+<canvas id="game"></canvas>
+<div id="hud"><div class="panel"><b>BLOCKBOUND</b><br><span id="status">Generating world…</span></div><div class="panel"><button id="save">Save</button> <button id="load">Load</button> <button id="new">New world</button></div></div>
+<div id="help">A/D or ←/→ move · W/Space jump · Click break · Right-click place</div>
+<div id="mobile"><button data-key="left">◀</button><button data-key="right">▶</button><button data-key="jump">⬆</button></div>
+<div id="actions"><button id="break">Break</button><button id="place">Place</button></div>
+<div id="tools"></div>
+<script>
+(()=> {
+const canvas=document.querySelector('#game'),ctx=canvas.getContext('2d'),status=document.querySelector('#status');
+const TILE=24,WORLD_W=180,WORLD_H=70,GRAVITY=1500;
+const ids=['grass','dirt','stone','wood','leaves'];const colors={grass:'#63b34b',dirt:'#865333',stone:'#858b95',wood:'#a97842',leaves:'#397d3e'};
+let world=[],surface=[],camera={x:0,y:0},player={x:80,y:0,vx:0,vy:0,w:15,h:31,onGround:false},keys={},selected='dirt',day=0,last=0,aim={x:0,y:0},touchMove=0;
+function resize(){let d=Math.min(devicePixelRatio||1,2);canvas.width=innerWidth*d;canvas.height=innerHeight*d;ctx.setTransform(d,0,0,d,0,0)}addEventListener('resize',resize);resize();
+function rand(seed){let s=seed>>>0;return()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296}}
+function generate(seed=Date.now()){let r=rand(seed),h=25;world=Array.from({length:WORLD_H},()=>Array(WORLD_W).fill(null));surface=[];
+for(let x=0;x<WORLD_W;x++){h+=Math.floor(r()*3)-1;h=Math.max(15,Math.min(34,h));surface[x]=h;for(let y=h;y<WORLD_H;y++){let cave=(y>h+5&&r()<.045);world[y][x]=cave?null:(y===h?'grass':y<h+4?'dirt':'stone')}}
+for(let x=4;x<WORLD_W-4;x++)if(r()<.045){let y=surface[x]-1;for(let k=0;k<4;k++)if(y-k>=0)world[y-k][x]='wood';for(let yy=y-6;yy<=y-3;yy++)for(let xx=x-2;xx<=x+2;xx++)if(yy>=0&&Math.abs(xx-x)+Math.abs(yy-(y-4))<4&&world[yy][xx]===null)world[yy][xx]='leaves';}
+player.x=80*TILE;player.y=(surface[80]-3)*TILE;player.vx=player.vy=0;camera.x=camera.y=0;day=0;draw();}
+function solid(tx,ty){if(tx<0||tx>=WORLD_W||ty>=WORLD_H)return true;if(ty<0)return false;return !!world[ty][tx]}
+function collide(x,y,w,h){let l=Math.floor(x/TILE),r=Math.floor((x+w)/TILE),t=Math.floor(y/TILE),b=Math.floor((y+h)/TILE);for(let yy=t;yy<=b;yy++)for(let xx=l;xx<=r;xx++)if(solid(xx,yy))return true;return false}
+function update(dt){let dir=(keys.right?1:0)-(keys.left?1:0);player.vx=dir*210;player.vy+=GRAVITY*dt;
+let nx=player.x+player.vx*dt;if(!collide(nx,player.y,player.w,player.h))player.x=nx;else player.vx=0;
+let ny=player.y+player.vy*dt;player.onGround=false;if(!collide(player.x,ny,player.w,player.h))player.y=ny;else{if(player.vy>0)player.onGround=true;player.vy=0}
+if(keys.jump&&player.onGround){player.vy=-520;player.onGround=false}
+player.x=Math.max(0,Math.min(WORLD_W*TILE-player.w,player.x));day+=dt*.035;
+}
+function targetAt(px,py){let wx=Math.floor((px+camera.x)/TILE),wy=Math.floor((py+camera.y)/TILE);if(wx<0||wx>=WORLD_W||wy<0||wy>=WORLD_H)return null;return{x:wx,y:wy}}
+function edit(place){let t=targetAt(aim.x,aim.y);if(!t)return;let dist=Math.hypot((t.x+.5)*TILE-(player.x+player.w/2),(t.y+.5)*TILE-(player.y+player.h/2));if(dist>TILE*6)return;if(place){if(world[t.y][t.x])return;let old=world[t.y][t.x];world[t.y][t.x]=selected;if(collide(player.x,player.y,player.w,player.h))world[t.y][t.x]=old;}else{if(world[t.y][t.x])world[t.y][t.x]=null;}}
+function draw(){let w=innerWidth,h=innerHeight;camera.x=Math.max(0,Math.min(WORLD_W*TILE-w,player.x-w*.48));camera.y=Math.max(0,Math.min(WORLD_H*TILE-h,player.y-h*.55));
+let daylight=(Math.sin(day)+1)/2;let sky=ctx.createLinearGradient(0,0,0,h);sky.addColorStop(0,`rgb(${12+daylight*65},${22+daylight*125},${48+daylight*160})`);sky.addColorStop(1,`rgb(${18+daylight*95},${25+daylight*125},${40+daylight*130})`);ctx.fillStyle=sky;ctx.fillRect(0,0,w,h);
+let startX=Math.floor(camera.x/TILE),endX=Math.ceil((camera.x+w)/TILE),startY=Math.floor(camera.y/TILE),endY=Math.ceil((camera.y+h)/TILE);
+for(let y=Math.max(0,startY);y<Math.min(WORLD_H,endY);y++)for(let x=startX;x<Math.min(WORLD_W,endX);x++){let b=world[y][x];if(!b)continue;let sx=x*TILE-camera.x,sy=y*TILE-camera.y;ctx.fillStyle=colors[b];ctx.fillRect(sx,sy,TILE,TILE);ctx.fillStyle='#ffffff18';ctx.fillRect(sx,sy,TILE,3);ctx.strokeStyle='#00000022';ctx.strokeRect(sx,sy,TILE,TILE);if(b==='grass'){ctx.fillStyle='#79cf58';ctx.fillRect(sx,sy,TILE,5)}}
+let px=player.x-camera.x,py=player.y-camera.y;ctx.fillStyle='#28364d';ctx.fillRect(px,py,player.w,player.h);ctx.fillStyle='#f0c49a';ctx.fillRect(px+2,py+2,player.w-4,10);ctx.fillStyle='#243b70';ctx.fillRect(px+2,py+13,player.w-4,15);ctx.fillStyle='#111';ctx.fillRect(px+4,py+6,2,2);ctx.fillRect(px+10,py+6,2,2);
+let t=targetAt(aim.x,aim.y);if(t){ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.strokeRect(t.x*TILE-camera.x,t.y*TILE-camera.y,TILE,TILE)}
+}
+function loop(ts){let dt=Math.min((ts-last)/1000,.033)||0;last=ts;update(dt);draw();status.textContent=`X ${Math.floor(player.x/TILE)} · ${daylightText()} · ${selected}`;requestAnimationFrame(loop)}
+function daylightText(){return (Math.sin(day)+1)/2>.45?'Day':'Night'}
+function setAim(e){let r=canvas.getBoundingClientRect();aim={x:e.clientX-r.left,y:e.clientY-r.top}}
+canvas.addEventListener('pointermove',setAim);canvas.addEventListener('pointerdown',e=>{setAim(e);if(e.button===2){edit(true)}else edit(false)});canvas.addEventListener('contextmenu',e=>e.preventDefault());
+addEventListener('keydown',e=>{let k=e.key.toLowerCase();if(['arrowleft','arrowright',' ','arrowup'].includes(k))e.preventDefault();if(k==='a'||k==='arrowleft')keys.left=true;if(k==='d'||k==='arrowright')keys.right=true;if(k==='w'||k===' '||k==='arrowup')keys.jump=true});addEventListener('keyup',e=>{let k=e.key.toLowerCase();if(k==='a'||k==='arrowleft')keys.left=false;if(k==='d'||k==='arrowright')keys.right=false;if(k==='w'||k===' '||k==='arrowup')keys.jump=false});
+document.querySelectorAll('#mobile button').forEach(b=>{let k=b.dataset.key;b.addEventListener('pointerdown',e=>{e.preventDefault();keys[k]=true});['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,()=>keys[k]=false))});
+document.querySelector('#break').onclick=()=>edit(false);document.querySelector('#place').onclick=()=>edit(true);
+function tools(){let el=document.querySelector('#tools');el.innerHTML='';ids.forEach(id=>{let b=document.createElement('button');b.className='tool'+(selected===id?' active':'');b.textContent=id[0].toUpperCase()+id.slice(1);b.onclick=()=>{selected=id;tools()};el.append(b)})}tools();
+function save(){localStorage.setItem('blockbound-world',JSON.stringify({world,surface,player:{x:player.x,y:player.y},day}));status.textContent='World saved'}
+function load(){let s=localStorage.getItem('blockbound-world');if(!s){status.textContent='No save found';return}try{let d=JSON.parse(s);world=d.world;surface=d.surface;player.x=d.player.x;player.y=d.player.y;day=d.day||0;status.textContent='World loaded'}catch{status.textContent='Save could not be loaded'}}
+document.querySelector('#save').onclick=save;document.querySelector('#load').onclick=load;document.querySelector('#new').onclick=()=>generate();generate(62828);requestAnimationFrame(loop);
+})();
+</script></body></html>
